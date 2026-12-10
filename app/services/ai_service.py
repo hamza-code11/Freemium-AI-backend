@@ -1,12 +1,56 @@
-# app/services/ai_service.py
+import time
+import random
 
 from google import genai
+from google.genai import errors
 from app.core.config import GEMINI_API_KEY
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from app.models.content_generation import ContentGeneration
 
 client = genai.Client(api_key=GEMINI_API_KEY)
+
+# Pehla model primary, baqi fallback
+MODELS = [
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+]
+
+RETRYABLE_CODES = {429, 500, 502, 503, 504}
+
+
+def _generate_with_retry_and_fallback(prompt: str, retries_per_model: int = 3) -> str:
+    last_error = None
+
+    for model in MODELS:
+        for attempt in range(retries_per_model):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                )
+                if response.text and response.text.strip():
+                    return response.text.strip()
+                last_error = Exception("Empty response")
+
+            except (errors.ServerError, errors.ClientError) as e:
+                code = getattr(e, "code", None)
+                last_error = e
+                if code not in RETRYABLE_CODES:
+                    break
+
+            except Exception as e:
+                last_error = e
+
+            if attempt < retries_per_model - 1:
+                wait = (2 ** attempt) + random.uniform(0, 0.5)
+                print(f"[Gemini] {model} busy, retry {attempt + 1} in {wait:.1f}s")
+                time.sleep(wait)
+
+        print(f"[Gemini] {model} failed, trying next model...")
+
+    raise last_error or Exception("All Gemini models failed")
 
 
 class AIService:
@@ -22,12 +66,10 @@ class AIService:
         tone: str,
         language: str,
         notes: str | None = None
-    ) -> str:
-        
-        # Audience ko readable format me convert karein
+    ) -> tuple[str, int]:
+
         audience_str = ", ".join(target_audience).replace("_", " ").title() if target_audience else "General Audience"
-        
-        # 🔥 Language Instruction (Strict)
+
         language_map = {
             "English": "in English language only.",
             "Urdu": "in Urdu language using proper Urdu (Nastaliq) script (اردو رسم الخط). DO NOT use Roman Urdu.",
@@ -37,9 +79,8 @@ class AIService:
         }
         language_instruction = language_map.get(language, "in English language only.")
 
-        # 🔥 Content Type ke hisaab se format instructions
         format_instructions = ""
-        
+
         if content_type == "video":
             format_instructions = """
             Format: A well-structured YouTube/Video Script.
@@ -64,10 +105,8 @@ class AIService:
             - Closing line with purchase prompt.
             """
         else:
-            # Fallback (agar future me koi naya type aaye)
             format_instructions = "Format: Provide a well-structured, engaging content piece."
 
-        # 🔥 Master Prompt
         prompt = f"""
         You are an expert marketing copywriter and content strategist.
         
@@ -93,21 +132,18 @@ class AIService:
         {notes if notes else "None"}
         """
 
+        # 1) AI generation
         try:
-            response = client.models.generate_content(
-                model="gemini-3.1-flash-lite",
-                contents=prompt,
+            generated_text = _generate_with_retry_and_fallback(prompt)
+        except Exception as e:
+            print(f"Gemini API Error: {str(e)}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI service is busy right now. Please try again in a moment."
             )
-            
-            if not response.text:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="AI generated an empty response. Please try again."
-                )
-                
-            generated_text = response.text.strip()
-            
-            # DB me save karein
+
+        # 2) DB save
+        try:
             content_record = ContentGeneration(
                 user_id=user_id,
                 platform=platform,
@@ -122,17 +158,13 @@ class AIService:
             db.add(content_record)
             db.commit()
             db.refresh(content_record)
-            
-            return generated_text
-
-        except HTTPException:
-            raise
         except Exception as e:
             db.rollback()
-            print(f"Gemini API Error: {str(e)}")
+            print(f"DB Error: {str(e)}")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to generate content. Please try again later."
+                detail="Content generated but failed to save. Please try again."
             )
 
-        
+        return generated_text, content_record.id
+    

@@ -23,12 +23,6 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan"
     )
-
-    business_profiles = relationship(
-        "BusinessProfile",
-        back_populates="user",
-        cascade="all, delete-orphan"
-    )
     
     content_generations = relationship(
         "ContentGeneration",

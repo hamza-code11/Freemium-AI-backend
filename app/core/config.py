@@ -51,3 +51,20 @@ if not GEMINI_CAMPAIGN_API_KEY:
 if not GEMINI_RECOMMENDATION_API_KEY:
     raise ValueError("GEMINI_RECOMMENDATION_API_KEY is missing in .env file")
 
+
+
+
+# Cloudflare Image Generation Configuration
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+
+CLOUDFLARE_IMAGE_MODEL = os.getenv(
+    "CLOUDFLARE_IMAGE_MODEL",
+    "@cf/black-forest-labs/flux-1-schnell"
+)
+
+if not CLOUDFLARE_ACCOUNT_ID:
+    raise ValueError("CLOUDFLARE_ACCOUNT_ID is missing in .env file")
+
+if not CLOUDFLARE_API_TOKEN:
+    raise ValueError("CLOUDFLARE_API_TOKEN is missing in .env file")

@@ -35,4 +35,11 @@ class ContentGeneration(Base):
     # Relationship
     user = relationship("User", back_populates="content_generations")
 
+
+    images = relationship(
+        "GeneratedImage",
+        back_populates="content",
+        cascade="all, delete-orphan"
+    )
+
     

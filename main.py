@@ -18,7 +18,6 @@ from app.api.routers.campaign import router as campaign_router
 from app.api.routers.growth_recommendations import router as growth_router
 from app.api.routers.history import router as history_router
 from app.api.routers.dashboard import router as dashboard_router
-from app.api.routers.support import router as support_router
 from app.api.routers.admin_stats import router as admin_stats_router
 from app.api.routers.admin_users import router as admin_users_router
 from app.api.routers.admin_dashboard import router as admin_dashboard
@@ -26,14 +25,14 @@ from app.api.routers import admin_usage
 from app.api.routers import contact
 from app.api.routers.support import router as support_router, admin_router as admin_support_router
 
-
-
 load_dotenv()
 
-Path("uploads/products").mkdir(parents=True, exist_ok=True)
-Path("uploads/users").mkdir(parents=True, exist_ok=True)
-Path("uploads/admins").mkdir(parents=True, exist_ok=True)
-Path("uploads/support").mkdir(parents=True, exist_ok=True)
+# main.py ke saath wala folder: python-backend/
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = BASE_DIR / "uploads"
+
+for folder in ["products", "users", "admins", "support", "generated"]:
+    (UPLOAD_DIR / folder).mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="Python Backend API",
@@ -44,10 +43,10 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Comma separated: "https://my-app.vercel.app,http://localhost:3001"
+# Comma separated: "https://my-app.vercel.app,http://localhost:3000"
 ALLOWED_ORIGINS = [
     origin.strip().rstrip("/")
-    for origin in os.getenv("FRONTEND_URLS", "http://localhost:3001").split(",")
+    for origin in os.getenv("FRONTEND_URLS", "http://localhost:3000").split(",")
     if origin.strip()
 ]
 
@@ -77,9 +76,8 @@ app.include_router(admin_usage.router)
 app.include_router(contact.router)
 app.include_router(contact.admin_router)
 
-
-
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+# Static files (uploaded + generated images)
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 
 @app.get("/")
